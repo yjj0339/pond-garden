@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>镜池花园 · 三维密植与昼夜光影</title>
+<style>
+  :root {
+    --ink: #1c232c;
+    --muted: #66707c;
+    --accent: #0071e3;
+    --glass: rgba(255, 255, 255, 0.76);
+    --glass-border: rgba(255, 255, 255, 0.68);
+    --shadow: 0 14px 38px rgba(18, 32, 46, 0.14), 0 2px 6px rgba(18, 32, 46, 0.06);
+  }
+  * { box-sizing: border-box; -webkit-user-select: none; user-select: none; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #f4f1eb; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; color: var(--ink); }
+  #scene { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; outline: none; }
+  #vignette { display: none; }
+  #loader {
+    position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 42%, #fbf8f2 0%, #efeae0 100%); color: #2a323b;
+  }
+  .lotusMark { width: 74px; height: 74px; animation: lotusBreathe 2.6s ease-in-out infinite; }
+  .loadTitle { margin-top: 18px; font-size: 22px; font-weight: 650; letter-spacing: 0.14em; }
+  .loadSub { margin-top: 8px; font-size: 12.5px; color: #7c848d; letter-spacing: 0.06em; }
+  .loadBar { margin-top: 22px; width: 168px; height: 4px; border-radius: 999px; background: rgba(30,45,65,0.1); overflow: hidden; position: relative; }
+  .loadBar::after { content: ''; position: absolute; top: 0; left: -40%; width: 40%; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #f2a65a, #e45b7c); animation: loadSlide 1.4s ease-in-out infinite; }
+  @keyframes loadSlide { 0% { left: -40%; } 100% { left: 105%; } }
+  @keyframes lotusBreathe { 0%, 100% { transform: scale(0.96) rotate(-2deg); } 50% { transform: scale(1.04) rotate(2deg); } }
+
+  .glass {
+    background: var(--glass);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow);
+    border-radius: 20px;
+  }
+
+  #infoCard {
+    position: fixed; top: 20px; left: 20px; z-index: 10;
+    padding: 14px 18px 13px; min-width: 216px; max-width: 300px;
+    transition: opacity 0.35s ease, transform 0.35s ease;
+  }
+  .titleRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .title { font-size: 16px; font-weight: 650; letter-spacing: 0.04em; }
+  .livePill { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); background: rgba(255,255,255,0.55); padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: #34c759; flex-shrink: 0; }
+  .dot.paused { background: #ff9f0a; }
+  .clockRow { display: flex; align-items: baseline; gap: 9px; margin-top: 8px; }
+  #clock { font-size: 27px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  #phaseName { font-size: 14px; font-weight: 600; color: var(--accent); }
+  #phaseDesc { margin-top: 4px; font-size: 11.5px; color: var(--muted); letter-spacing: 0.01em; line-height: 1.45; }
+
+  #topRight {
+    position: fixed; top: 20px; right: 20px; z-index: 10;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end;
+    max-width: calc(100vw - 320px);
+    transition: opacity 0.35s ease;
+  }
+  .hintChip { font-size: 11.5px; color: var(--muted); padding: 8px 12px; border-radius: 999px; }
+  .miniBtn {
+    border: none; cursor: pointer; font-family: inherit; font-size: 12px; color: var(--ink);
+    background: var(--glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    border-radius: 999px; padding: 8px 13px; box-shadow: var(--shadow); border: 1px solid var(--glass-border);
+    transition: background 0.2s ease, color 0.2s ease, transform 0.15s ease;
+    white-space: nowrap;
+  }
+  .miniBtn:hover { background: rgba(255,255,255,0.94); }
+  .miniBtn:active { transform: scale(0.97); }
+  .miniBtn.accentBtn { background: var(--accent); color: #fff; border-color: rgba(0,113,227,0.5); font-weight: 600; }
+  .miniBtn.accentBtn:hover, .miniBtn.accentBtn.active { background: #0066d6; }
+
+  #galleryPanel {
+    position: fixed; top: 74px; right: 20px; z-index: 20;
+    width: min(560px, calc(100vw - 40px)); max-height: calc(100vh - 250px);
+    overflow-y: auto; padding: 16px 18px 15px;
+    opacity: 0; transform: translateY(-10px) scale(0.98); pointer-events: none;
+    transition: opacity 0.24s ease, transform 0.24s ease;
+  }
+  #galleryPanel.open { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+  .galHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .galTitle { font-size: 15px; font-weight: 650; letter-spacing: 0.02em; }
+  .galSub { font-size: 11.5px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+  .closeBtn {
+    width: 26px; height: 26px; border-radius: 50%; border: none; cursor: pointer; flex-shrink: 0;
+    background: rgba(30,45,65,0.08); color: var(--muted); font-size: 15px; line-height: 1;
+  }
+  .closeBtn:hover { background: rgba(30,45,65,0.14); color: var(--ink); }
+  .galSec { font-size: 11.5px; font-weight: 600; color: var(--muted); margin: 10px 0 7px; letter-spacing: 0.04em; }
+  .galGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .shotCard {
+    display: flex; align-items: stretch; border-radius: 14px; overflow: hidden;
+    background: rgba(255,255,255,0.62); border: 1px solid rgba(30,45,65,0.06);
+    transition: background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  }
+  .shotCard:hover { background: rgba(255,255,255,0.94); box-shadow: 0 4px 14px rgba(20,35,55,0.08); }
+  .shotCard.active { border-color: rgba(0,113,227,0.55); background: rgba(0,113,227,0.08); }
+  .shotMain {
+    flex: 1; min-width: 0; text-align: left; border: none; cursor: pointer; background: transparent;
+    padding: 9px 6px 9px 11px; font-family: inherit; color: var(--ink);
+  }
+  .shotTop { display: flex; align-items: center; gap: 7px; }
+  .shotNum { font-size: 10.5px; font-weight: 650; color: var(--accent); background: rgba(0,113,227,0.1); border-radius: 5px; padding: 1px 5px; }
+  .shotName { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .shotMeta { margin-top: 4px; font-size: 11px; color: var(--muted); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .shotTag { white-space: nowrap; }
+  .shotRes { font-size: 10px; color: rgba(102,112,124,0.85); font-variant-numeric: tabular-nums; }
+  .shotExport {
+    border: none; cursor: pointer; background: transparent; color: var(--accent);
+    font-family: inherit; font-size: 11px; font-weight: 600; padding: 0 11px 0 5px; flex-shrink: 0;
+    border-left: 1px solid rgba(30,45,65,0.05);
+  }
+  .shotExport:hover { background: rgba(0,113,227,0.08); }
+  .galFoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(30,45,65,0.08); }
+  .galTip { font-size: 11px; color: var(--muted); line-height: 1.4; }
+  .actionChip {
+    border: none; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 600; white-space: nowrap;
+    padding: 7px 12px; border-radius: 10px; background: var(--accent); color: #fff;
+  }
+  .actionChip:hover { background: #0066d6; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 188px; transform: translateX(-50%) translateY(8px); z-index: 30;
+    padding: 8px 15px; border-radius: 999px; font-size: 12px; color: var(--ink);
+    background: rgba(255,255,255,0.88); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    box-shadow: var(--shadow); border: 1px solid var(--glass-border); pointer-events: none;
+    opacity: 0; transition: opacity 0.25s ease, transform 0.25s ease; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  #dock {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 10;
+    padding: 11px 15px 12px; width: min(960px, calc(100vw - 32px));
+    transition: opacity 0.35s ease, transform 0.35s ease;
+  }
+  .viewRow { display: flex; align-items: center; gap: 7px; }
+  .viewRow + .viewRow { margin-top: 7px; }
+  .rowLabel { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-right: 4px; white-space: nowrap; min-width: 54px; }
+  .viewBtn {
+    flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    border: none; cursor: pointer; font-family: inherit; padding: 8px 8px; border-radius: 12px;
+    background: rgba(255,255,255,0.58); color: var(--ink); font-size: 13px; font-weight: 500;
+    transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+    white-space: nowrap;
+  }
+  .viewBtn:hover { background: rgba(255,255,255,0.92); }
+  .viewBtn.active { background: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(0,113,227,0.26); }
+  .numBadge {
+    font-size: 10.5px; font-weight: 600; width: 17px; height: 17px; border-radius: 6px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.06); color: var(--muted);
+  }
+  .viewBtn.active .numBadge { background: rgba(255,255,255,0.24); color: #fff; }
+
+  .hairline { height: 1px; background: rgba(30,45,65,0.08); margin: 8px 0; }
+
+  .timeRow { display: flex; align-items: center; gap: 10px; }
+  .playBtn {
+    width: 32px; height: 32px; border-radius: 50%; border: none; cursor: pointer; flex-shrink: 0;
+    background: rgba(0,113,227,0.12); color: var(--accent); display: inline-flex; align-items: center; justify-content: center;
+    transition: background 0.2s ease;
+  }
+  .playBtn:hover { background: rgba(0,113,227,0.2); }
+  .playBtn svg { width: 14px; height: 14px; fill: currentColor; }
+
+  #timeSlider {
+    -webkit-appearance: none; appearance: none; flex: 1; min-width: 100px; height: 8px; border-radius: 999px; outline: none; cursor: pointer;
+    background: linear-gradient(to right,
+      #152342 0%, #354a7a 17%, #ff9d6b 25%, #7cc0f4 32%, #2f86e8 50%, #f7c980 69%,
+      #ff764b 76.5%, #7b679e 82%, #182d52 89%, #152342 100%);
+    box-shadow: inset 0 1px 2px rgba(0,0,0,0.14);
+  }
+  #timeSlider::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%;
+    background: #fff; border: none; box-shadow: 0 1px 5px rgba(0,0,0,0.28), 0 0 0 1px rgba(0,0,0,0.05);
+  }
+  #timeSlider::-moz-range-thumb {
+    width: 18px; height: 18px; border-radius: 50%; background: #fff; border: none; box-shadow: 0 1px 5px rgba(0,0,0,0.28);
+  }
+
+  .chipGroup { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .chip {
+    border: none; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500;
+    padding: 6px 10px; border-radius: 10px; background: rgba(255,255,255,0.58); color: var(--ink);
+    transition: background 0.2s ease, color 0.2s ease; white-space: nowrap;
+  }
+  .chip:hover { background: rgba(255,255,255,0.95); }
+  .chip.active { background: rgba(0,113,227,0.13); color: var(--accent); font-weight: 600; }
+
+  body.uiHidden #infoCard, body.uiHidden #dock, body.uiHidden #topRight .hintChip, body.uiHidden #qualityBtn, body.uiHidden #galleryBtn, body.uiHidden #cleanBtn { opacity: 0; pointer-events: none; }
+  body.uiHidden #galleryPanel { opacity: 0; pointer-events: none; }
+  body.uiHidden #infoCard { transform: translateY(-10px); }
+  body.uiHidden #dock { transform: translate(-50%, 14px); }
+
+  body.cleanView #infoCard, body.cleanView #dock, body.cleanView #topRight, body.cleanView #galleryPanel, body.cleanView #toast {
+    display: none !important;
+  }
+
+  @media (max-width: 980px) {
+    .hintChip { display: none; }
+    #topRight { max-width: calc(100vw - 260px); }
+  }
+  @media (max-width: 820px) {
+    .rowLabel, .hintChip { display: none; }
+    .viewBtn { font-size: 12px; padding: 8px 4px; }
+    .viewBtn .numBadge { display: none; }
+    .timeRow { flex-wrap: wrap; }
+    #timeSlider { flex-basis: 40%; }
+    #topRight { top: auto; bottom: 178px; right: 12px; max-width: calc(100vw - 24px); }
+    #galleryPanel { top: 12px; right: 12px; left: 12px; width: auto; max-height: calc(100vh - 190px); }
+    #toast { bottom: 236px; }
+    #infoCard { top: 12px; left: 12px; min-width: 0; padding: 11px 14px; }
+    .galGrid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <div id="loader">
+    <svg class="lotusMark" viewBox="0 0 100 100" aria-hidden="true">
+      <defs><linearGradient id="lp" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f7a6b8"/><stop offset="100%" stop-color="#d94f76"/></linearGradient></defs>
+      <g fill="url(#lp)" opacity="0.92">
+        <path d="M50 82 C32 68 28 40 50 14 C72 40 68 68 50 82Z"/>
+        <path d="M50 82 C24 76 12 56 18 30 C38 40 48 62 50 82Z" opacity="0.85"/>
+        <path d="M50 82 C76 76 88 56 82 30 C62 40 52 62 50 82Z" opacity="0.85"/>
+        <path d="M50 82 C28 86 10 76 6 56 C26 56 42 66 50 82Z" opacity="0.65"/>
+        <path d="M50 82 C72 86 90 76 94 56 C74 56 58 66 50 82Z" opacity="0.65"/>
+      </g>
+    </svg>
+    <div class="loadTitle">镜池花园</div>
+    <div class="loadSub">正在栽种三维花园 · 点亮昼夜光影</div>
+    <div class="loadBar"></div>
+  </div>
+  <canvas id="scene" tabindex="0"></canvas>
+  <div id="vignette"></div>
+
+  <div id="infoCard" class="glass">
+    <div class="titleRow">
+      <div class="title" id="cardTitle">镜池花园</div>
+      <div class="livePill"><span id="liveDot" class="dot"></span><span id="cycleState">自动昼夜</span></div>
+    </div>
+    <div class="clockRow"><span id="clock">06:07</span><span id="phaseName">日出</span></div>
+    <div id="phaseDesc">暖金晨光 · 玫瑰色水面</div>
+  </div>
+
+  <div id="topRight">
+    <div class="hintChip glass">拖拽旋转 · 滚轮缩放 · 1–9 / 0 切机位</div>
+    <button id="galleryBtn" class="miniBtn accentBtn" title="打开 12 个光影大片构图与 PNG 导出">光影大片</button>
+    <button id="cleanBtn" class="miniBtn" title="隐藏全部界面纯净观赏（按 H 或 Esc 恢复）">纯净画面</button>
+    <button id="qualityBtn" class="miniBtn" title="切换渲染精度">画质：精致</button>
+    <button id="hideBtn" class="miniBtn" title="隐藏 / 显示界面（快捷键 H）">隐藏界面</button>
+  </div>
+
+  <div id="galleryPanel" class="glass" role="dialog" aria-label="光影大片画廊">
+    <div class="galHead">
+      <div>
+        <div class="galTitle">光影大片 · 摄影构图集</div>
+        <div class="galSub">一键复现构图、时刻、景深与体积光；定格时刻方便细看，按空格恢复自动昼夜。</div>
+      </div>
+      <button id="galleryClose" class="closeBtn" aria-label="关闭画廊">×</button>
+    </div>
+    <div class="galSec">全景大片（6）</div>
+    <div class="galGrid" id="shotGridPano"></div>
+    <div class="galSec">近景与细节（6）</div>
+    <div class="galGrid" id="shotGridDetail"></div>
+    <div class="galFoot">
+      <div class="galTip">点卡片进入机位；点右侧「存图」直接下载该片原尺寸 PNG。</div>
+      <button id="exportCurrentBtn" class="actionChip" title="按当前视角与光线导出 2560×1440 PNG">导出当前 2K</button>
+    </div>
+  </div>
+
+  <div id="toast" role="status"></div>
+
+  <div id="dock" class="glass">
+    <div class="viewRow" id="viewRowLake">
+      <span class="rowLabel">湖畔六景</span>
+    </div>
+    <div class="viewRow" id="viewRowNew">
+      <span class="rowLabel">庭院与新景</span>
+    </div>
+    <div class="hairline"></div>
+    <div class="timeRow">
+      <button id="playBtn" class="playBtn" title="暂停 / 继续昼夜循环（空格）" aria-label="暂停昼夜循环">
+        <svg id="pauseIcon" viewBox="0 0 16 16"><rect x="3.5" y="2.5" width="3.2" height="11" rx="1"></rect><rect x="9.3" y="2.5" width="3.2" height="11" rx="1"></rect></svg>
+        <svg id="playIcon" viewBox="0 0 16 16" style="display:none"><path d="M4.5 2.6c0-.7.8-1.1 1.4-.7l8 5.4c.5.4.5 1.1 0 1.5l-8 5.4c-.6.4-1.4 0-1.4-.7V2.6z"></path></svg>
+      </button>
+      <input id="timeSlider" type="range" min="0" max="24" step="0.01" value="6.12" aria-label="一天时刻">
+      <div class="chipGroup" id="phaseChips">
+        <button class="chip" data-phase="sunrise">日出</button>
+        <button class="chip" data-phase="noon">正午</button>
+        <button class="chip" data-phase="sunset">落日</button>
+        <button class="chip" data-phase="moonlight">月光</button>
+      </div>
+      <div class="chipGroup">
+        <button id="speedBtn" class="chip" title="昼夜循环速度">1×</button>
+      </div>
+    </div>
+  </div>
+
+<script>/*__BUNDLE__*/</script>
+</body>
+</html>
